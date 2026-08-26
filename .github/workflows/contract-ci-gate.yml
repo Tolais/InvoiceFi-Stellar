@@ -73,6 +73,40 @@ jobs:
       - name: Run checked math linter
         run: bash scripts/check-unchecked-math.sh
 
+  invoice-fuzz:
+    name: Invoice Fuzz Corpus
+    needs: detect
+    if: needs.detect.outputs.changed == 'true' && contains(needs.detect.outputs.contracts, 'invoice')
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust nightly
+        uses: dtolnay/rust-toolchain@nightly
+
+      - name: Cache fuzz build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            contracts/invoice/fuzz/target
+          key: ${{ runner.os }}-invoice-fuzz-${{ hashFiles('contracts/invoice/fuzz/Cargo.toml', 'contracts/invoice/Cargo.toml', 'contracts/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-invoice-fuzz-
+
+      - name: Install cargo-fuzz
+        run: cargo +nightly install cargo-fuzz --locked
+
+      - name: Run committed invoice state-machine corpus
+        working-directory: contracts/invoice/fuzz
+        run: |
+          cargo +nightly fuzz run invoice_state_machine -- \
+            -runs=1 \
+            -max_total_time=60 \
+            -timeout=10
+
   simulate:
     name: Contract Simulation
     needs: detect
