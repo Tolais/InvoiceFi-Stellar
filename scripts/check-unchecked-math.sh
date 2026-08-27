@@ -16,6 +16,11 @@ echo ""
 
 # Walk all Rust source files under contracts/invoice, contracts/financing-pool, and contracts/settlement
 while IFS= read -r -d '' rs_file; do
+  # cargo-fuzz harnesses live under contract directories but are not contract code.
+  case "$rs_file" in
+    */fuzz/*) continue ;;
+  esac
+
   # Skip test files
   filename=$(basename "$rs_file")
   if [[ "$filename" == *test* ]]; then

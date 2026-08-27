@@ -38,15 +38,17 @@ check_pattern() {
   done < <(grep -n -P "$pattern" "$file" 2>/dev/null || true)
 }
 
-check_no_pattern() {
+check_datakey_variants() {
   local file=$1
-  local pattern=$2
-  local description=$3
 
   while IFS=: read -r line_num line_text; do
-    echo "ERROR: $file:$line_num — $description"
+    echo "ERROR: $file:$line_num — DataKey variant should be PascalCase (lowercase-start found)"
     EXIT_CODE=1
-  done < <(grep -n -P "$pattern" "$file" 2>/dev/null || true)
+  done < <(awk '
+    /(^|[[:space:]])enum[[:space:]]+DataKey[[:space:]]*\{/ { in_datakey = 1; next }
+    in_datakey && /^[[:space:]]*}/ { in_datakey = 0; next }
+    in_datakey && /^[[:space:]]*[a-z][a-zA-Z0-9]*[[:space:]]*(\(|,|$)/ { print FNR ":" $0 }
+  ' "$file")
 }
 
 echo "::group:: Storage Key Convention Linter"
@@ -55,6 +57,11 @@ echo ""
 
 # Walk all Rust source files under contracts/
 while IFS= read -r -d '' rs_file; do
+  # cargo-fuzz harnesses live under contract directories but are not contract code.
+  case "$rs_file" in
+    */fuzz/*) continue ;;
+  esac
+
   rel="${rs_file#$REPO_ROOT/}"
 
   # 1) Check StorageKey::instance("…") — inner string must be UPPER_SNAKE_CASE
@@ -74,11 +81,8 @@ while IFS= read -r -d '' rs_file; do
     '(?:instance|persistent)\s*\(.*\)\s*\.\s*(?:set|get|has)\s*\(\s*&?\s*Symbol::new\s*\([^,]*,\s*"([^"]+)"' \
     "Inline Symbol::new in storage context" 1
 
-  # 4) Flag any DataKey enum variant that uses non-UPPER_SNAKE_CASE naming
-  #    (compiler enforces this is PascalCase, but we flag snake_case variants)
-  check_no_pattern "$rs_file" \
-    '^\s*[a-z][a-zA-Z0-9]*\s*\(' \
-    "DataKey variant should be PascalCase (lowercase-start found)"
+  # 4) Flag any DataKey enum variant that starts lowercase.
+  check_datakey_variants "$rs_file"
 
   # 5) Warn about Symbol::new in persistent/instance storage .has() 
   #    that doesn't follow the convention
